@@ -12,22 +12,7 @@ class ProductController extends Controller
      */
     public function index(Request $request)
     {
-        return view('home');
-    }
-
-    /**
-     * API: Get all products
-     */
-    public function apiIndex(Request $request)
-    {
-        $query = Product::query();
-        
-        // Filter by name if search parameter is provided
-        if ($request->has('search') && $request->search != '') {
-            $query->where('name', 'like', '%' . $request->search . '%');
-        }
-        
-        $products = $query->orderBy('name')->get();
+        $products = Product::all();
         return response()->json($products);
     }
 
@@ -46,27 +31,18 @@ class ProductController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
+            'category' => 'nullable|string|max:255',
             'product_id' => 'required|string|unique:products,product_id',
             'quantity' => 'required|integer|min:0',
             'price' => 'required|numeric|min:0',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
         ]);
 
-        Product::create($validated);
-
-        return redirect()->back()->with('success', 'Product added successfully!');
-    }
-
-    /**
-     * API: Store a newly created resource in storage.
-     */
-    public function apiStore(Request $request)
-    {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'product_id' => 'required|string|unique:products,product_id',
-            'quantity' => 'required|integer|min:0',
-            'price' => 'required|numeric|min:0',
-        ]);
+        // Handle image upload
+        if ($request->hasFile('image')) {
+            $imagePath = $request->file('image')->store('products', 'public');
+            $validated['image'] = $imagePath;
+        }
 
         $product = Product::create($validated);
 
@@ -78,7 +54,8 @@ class ProductController extends Controller
      */
     public function show(string $id)
     {
-        //
+        $product = Product::findOrFail($id);
+        return response()->json($product);
     }
 
     /**
@@ -98,29 +75,18 @@ class ProductController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
+            'category' => 'nullable|string|max:255',
             'product_id' => 'required|string|unique:products,product_id,' . $id,
             'quantity' => 'required|integer|min:0',
             'price' => 'required|numeric|min:0',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
         ]);
 
-        $product->update($validated);
-
-        return redirect()->back()->with('success', 'Product updated successfully!');
-    }
-
-    /**
-     * API: Update the specified resource in storage.
-     */
-    public function apiUpdate(Request $request, string $id)
-    {
-        $product = Product::findOrFail($id);
-
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'product_id' => 'required|string|unique:products,product_id,' . $id,
-            'quantity' => 'required|integer|min:0',
-            'price' => 'required|numeric|min:0',
-        ]);
+        // Handle image upload
+        if ($request->hasFile('image')) {
+            $imagePath = $request->file('image')->store('products', 'public');
+            $validated['image'] = $imagePath;
+        }
 
         $product->update($validated);
 
@@ -131,17 +97,6 @@ class ProductController extends Controller
      * Remove the specified resource from storage.
      */
     public function destroy(string $id)
-    {
-        $product = Product::findOrFail($id);
-        $product->delete();
-
-        return redirect()->back()->with('success', 'Product deleted successfully!');
-    }
-
-    /**
-     * API: Remove the specified resource from storage.
-     */
-    public function apiDestroy(string $id)
     {
         $product = Product::findOrFail($id);
         $product->delete();

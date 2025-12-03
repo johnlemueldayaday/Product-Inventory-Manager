@@ -6,5 +6,5 @@ use Illuminate\Database\Eloquent\Model;
 
 class Product extends Model
 {
-    protected $fillable = ['name', 'product_id', 'quantity', 'price'];
+    protected $fillable = ['name', 'category', 'product_id', 'quantity', 'price', 'image'];
 }

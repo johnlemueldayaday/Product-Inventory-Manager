@@ -1,5 +1,9 @@
+import '../css/app.css';
+
 let products = [];
 let searchTerm = '';
+let editingId = null;
+
 document.addEventListener('DOMContentLoaded', () => {
     renderApp();
     attachEventListeners();
@@ -8,127 +12,67 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // html
 function renderApp() {
-    document.getElementById('app').innerHTML = `
-      <style>
-        table {
-            width: 45%;
-            border-collapse: collapse;
-            margin-top: 5px;
-        }
-        th {
-            background-color: #f0f0f0;
-            color: #000;
-            padding: 12px;
-            text-align: left;
-            font-weight: bold;
-            border: 1px solid #000;
-        }
-        td {
-            padding: 10px;
-            border: 1px solid #ddd;
-        }
-        tr:nth-child(even) {
-            background-color: #f2f2f2;
-        }
-        tr:hover {
-            background-color:rgb(161, 161, 161);
-        }
-          button {
-              padding: 4px 10px;
-              margin: 2px;
-              cursor: pointer;
-              border: none;
-              border-radius: 4px;
-          }
-          button[type="submit"]:hover {
-              background-color: red;
-              color: white;
-          }
-          #clear-filter:hover {
-              background-color: blue;
-              color: white;
-          }
-          .btn-edit:hover {
-              background-color: #0b7dda;
-          }
-          .btn-delete:hover {
-              background-color: #da190b;
-          }
-        input {
-            padding: 8px;
-            margin: 5px;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-        }
+    const app = document.getElementById('app');
+        if (!app) return;
+       
+        if (app.innerHTML && app.innerHTML.trim().length > 0) return;
 
-        #message {
-            padding: 10px;
-            margin: 10px 0;
-            border-radius: 4px;
-        }
-      </style>
-      <div>
-            <h2>Inventory Management</h2>
-            <div id="message"></div>
-            <form id="add-product-form">
-                <input type="text" id="product-name" placeholder="Product Name" required>
-                <input type="text" id="product-id" placeholder="Product ID" required>
-                <input type="number" id="product-quantity" placeholder="Quantity" required min="0">
-                <input type="number" id="product-price" placeholder="Price" required min="0" step="0.01">
-                <button type="submit">Add Product</button>
-            </form>
-        </div>
-        <div>
-            <h2>Product List</h2>
-            <div>
-                <form id="filter-form">
-                    <input type="text" id="search-input" placeholder="Filter by product name..." value="${searchTerm}">
-                    <button type="submit">Filter</button>
-                    <button type="button" id="clear-filter" style="display: none;">Clear Filter</button>
-                </form>
-            </div>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Product Name</th>
-                        <th>Product ID</th>
-                        <th>Quantity</th>
-                        <th>Price</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody id="products-table-body">
-                <tr><td colspan="5">Loading products...</td></tr>
-              </tbody>
-          </table>
-      </div>
+        app.innerHTML = /* html */ `
+      
     `;
 }
 
 // listeners
 function attachEventListeners() {
+    document.getElementById('add-product-btn').addEventListener('click', openModal);
     document.getElementById('add-product-form').addEventListener('submit', handleAddProduct);
-    document.getElementById('filter-form').addEventListener('submit', handleFilter);
+    document.getElementById('filter-input').addEventListener('keyup', handleFilter);
+    document.getElementById('cancelBtn').addEventListener('click', closeModal);
+    document.getElementById('detailCloseBtn').addEventListener('click', closeDetailModal);
+    document.getElementById('detailEditBtn').addEventListener('click', editFromDetail);
+    
     document.addEventListener('click', (e) => {
-        if (e.target.id === 'clear-filter') handleClearFilter();
-        if (e.target.classList.contains('btn-edit')) editProduct(e.target.dataset.productId);
+        const modal = document.getElementById('addProductModal');
+        if (e.target == modal) {
+            closeModal();
+        }
         if (e.target.classList.contains('btn-delete')) deleteProduct(e.target.dataset.productId);
-        if (e.target.classList.contains('btn-cancel-edit')) cancelEdit(e.target.dataset.productId);
+        if (e.target.classList.contains('btn-edit')) editProduct(e.target.dataset.productId);
+        
+        // Click on table row to view details
+        const tableRow = e.target.closest('tr[data-product-id]');
+        if (tableRow && !e.target.classList.contains('action-btn')) {
+            const productId = tableRow.dataset.productId;
+            showProductDetail(productId);
+        }
     });
     
-    document.addEventListener('submit', (e) => {
-        if (e.target.classList.contains('edit-product-form')) {
-            e.preventDefault();
-            handleUpdateProduct(e, e.target.dataset.productId);
+    document.addEventListener('click', (e) => {
+        const detailModal = document.getElementById('productDetailModal');
+        if (e.target == detailModal) {
+            closeDetailModal();
         }
     });
 }
 
-// prodcuts from api
+function openModal() {
+    editingId = null;
+    document.getElementById('modalTitle').textContent = 'Add New Product';
+    document.getElementById('submitBtn').textContent = 'Add Product';
+    document.getElementById('add-product-form').reset();
+    document.getElementById('imageInput').required = true;
+    document.getElementById('addProductModal').style.display = 'block';
+}
+
+function closeModal() {
+    document.getElementById('addProductModal').style.display = 'none';
+    editingId = null;
+}
+
+// products api
 async function loadProducts() {
     try {
-        const url = searchTerm ? `/api/products?search=${encodeURIComponent(searchTerm)}` : '/api/products';
-        const response = await fetch(url);
+        const response = await fetch('/api/products');
         if (!response.ok) throw new Error('Failed to load products');
         products = await response.json();
         renderProducts();
@@ -144,32 +88,33 @@ function renderProducts() {
     const tbody = document.getElementById('products-table-body');
     if (!tbody) return;
 
-    if (products.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5">${searchTerm ? `No products found matching "${searchTerm}"` : 'No products found. Add your first product above.'}</td></tr>`;
+    let filteredProducts = products;
+    if (searchTerm) {
+        const q = searchTerm.toUpperCase();
+        filteredProducts = products.filter(p =>
+            (p.name && p.name.toUpperCase().includes(q)) ||
+            (p.category && p.category.toUpperCase().includes(q))
+        );
+    }
+
+    if (filteredProducts.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7">${searchTerm ? `No products found matching "${searchTerm}"` : 'No products found. Add your first product above.'}</td></tr>`;
         return;
     }
 
-    tbody.innerHTML = products.map(product => `
-        <tr id="product-row-${product.id}">
+    tbody.innerHTML = filteredProducts.map(product => `
+        <tr style="cursor: pointer;" data-product-id="${product.id}">
+            <td>
+                ${product.image ? `<img src="/storage/${product.image}" alt="Product Image" class="product-image">` : `<img src="https://via.placeholder.com/80?text=No+Image" alt="No Image" class="product-image">`}
+            </td>
             <td>${escapeHtml(product.name)}</td>
+            <td>${escapeHtml(product.category || '')}</td>
             <td>${escapeHtml(product.product_id)}</td>
             <td>${product.quantity}</td>
-            <td>${product.price}</td>
+            <td>${formatCurrency(product.price)}</td>
             <td>
-                <button type="button" class="btn-edit" data-product-id="${product.id}">Update</button>
-                <button type="button" class="btn-delete" data-product-id="${product.id}">Delete</button>
-            </td>
-        </tr>
-        <tr id="edit-form-${product.id}" style="display: none;">
-            <td colspan="5">
-                <form class="edit-product-form" data-product-id="${product.id}">
-                    <input type="text" name="name" value="${escapeHtml(product.name)}" required placeholder="Product Name">
-                    <input type="text" name="product_id" value="${escapeHtml(product.product_id)}" required placeholder="Product ID">
-                    <input type="number" name="quantity" value="${product.quantity}" required min="0" placeholder="Quantity">
-                    <input type="number" name="price" value="${product.price}" required min="0" step="0.01" placeholder="Price">
-                    <button type="submit">Update</button>
-                    <button type="button" class="btn-cancel-edit" data-product-id="${product.id}">Cancel</button>
-                </form>
+                <button type="button" class="action-btn btn-edit" data-product-id="${product.id}">Update</button>
+                <button type="button" class="action-btn btn-delete" data-product-id="${product.id}">Delete</button>
             </td>
         </tr>
     `).join('');
@@ -178,92 +123,78 @@ function renderProducts() {
 // add product
 async function handleAddProduct(e) {
     e.preventDefault();
-    const formData = {
-        name: document.getElementById('product-name').value,
-        product_id: document.getElementById('product-id').value,
-        quantity: parseInt(document.getElementById('product-quantity').value),
-        price: parseFloat(document.getElementById('product-price').value)
-    };
+    const formData = new FormData();
+    formData.append('name', document.getElementById('name').value);
+    formData.append('product_id', document.getElementById('product_id').value);
+    formData.append('quantity', parseInt(document.getElementById('quantity').value));
+    formData.append('price', parseFloat(document.getElementById('price').value));
+    
+    const imageFile = document.getElementById('imageInput').files[0];
+    if (imageFile) {
+        formData.append('image', imageFile);
+    }
+    // include category
+    formData.append('category', document.getElementById('category').value || '');
 
     try {
-        const response = await fetch('/api/products', {
-            method: 'POST',
+        let url = editingId ? `/api/products/${editingId}` : '/api/products';
+        let method = editingId ? 'POST' : 'POST';
+        
+        // For PUT requests with FormData, we need to use POST with _method override
+        if (editingId) {
+            formData.append('_method', 'PUT');
+        }
+        
+        const response = await fetch(url, {
+            method: method,
             headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': getCsrfToken()
+                'X-CSRF-TOKEN': getCsrfToken(),
+                'Accept': 'application/json'
             },
-            body: JSON.stringify(formData)
+            body: formData
         });
 
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.message || JSON.stringify(data.errors || 'Failed to add product'));
-
+        if (!response.ok) {
+            let data;
+            try {
+                data = await response.json();
+            } catch (err) {
+                const text = await response.text();
+                data = { message: text };
+            }
+            throw new Error(data.message || JSON.stringify(data.errors || 'Failed to save product'));
+        }
         document.getElementById('add-product-form').reset();
+        const successMsg = editingId ? 'Product updated successfully!' : 'Product added successfully!';
+        closeModal();
         await loadProducts();
-        showMessage(data.message || 'Product added successfully!', 'success');
+        showMessage(successMsg, 'success');
     } catch (error) {
-        showMessage(error.message || 'Error adding product', 'error');
+        showMessage(error.message || 'Error saving product', 'error');
     }
+}
+
+// edit product
+function editProduct(id) {
+    const product = products.find(p => p.id == id);
+    if (!product) return;
+
+    editingId = id;
+    document.getElementById('modalTitle').textContent = 'Update Product';
+    document.getElementById('submitBtn').textContent = 'Update Product';
+    document.getElementById('name').value = product.name;
+    document.getElementById('category').value = product.category || '';
+    document.getElementById('product_id').value = product.product_id;
+    document.getElementById('quantity').value = product.quantity;
+    document.getElementById('price').value = product.price;
+    document.getElementById('imageInput').required = false;
+    document.getElementById('addProductModal').style.display = 'block';
 }
 
 // filter products
-function handleFilter(e) {
-    e.preventDefault();
-    searchTerm = document.getElementById('search-input').value;
-    document.getElementById('clear-filter').style.display = searchTerm ? 'inline-block' : 'none';
-    loadProducts();
-}
-
-// clear filter
-function handleClearFilter() {
-    searchTerm = '';
-    document.getElementById('search-input').value = '';
-    document.getElementById('clear-filter').style.display = 'none';
-    loadProducts();
-}
-
-// edit
-function editProduct(id) {
-    document.getElementById(`product-row-${id}`).style.display = 'none';
-    document.getElementById(`edit-form-${id}`).style.display = 'table-row';
-}
-
-// cancel edit
-function cancelEdit(id) {
-    document.getElementById(`product-row-${id}`).style.display = 'table-row';
-    document.getElementById(`edit-form-${id}`).style.display = 'none';
-}
-
-// update product
-async function handleUpdateProduct(e, id) {
-    const form = e.target;
-    const formData = {
-        name: form.name.value,
-        product_id: form.product_id.value,
-        quantity: parseInt(form.quantity.value),
-        price: parseFloat(form.price.value)
-    };
-
-    try {
-        const response = await fetch(`/api/products/${id}`, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': getCsrfToken()
-            },
-            body: JSON.stringify(formData)
-        });
-
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.message || JSON.stringify(data.errors || 'Failed to update product'));
-
-        await loadProducts();
-        showMessage(data.message || 'Product updated successfully!', 'success');
-    } catch (error) {
-        showMessage(error.message || 'Error updating product', 'error');
-    }
+function handleFilter() {
+    searchTerm = document.getElementById('filter-input').value;
+    renderProducts();
 }
 
 // delete product
@@ -279,38 +210,90 @@ async function deleteProduct(id) {
             }
         });
 
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.message || 'Failed to delete product');
-
+        if (!response.ok) {
+            const data = await response.json();
+            throw new Error(data.message || 'Failed to delete product');
+        }
         await loadProducts();
-        showMessage(data.message || 'Product deleted successfully!', 'success');
+        showMessage('Product deleted successfully!', 'success');
     } catch (error) {
         showMessage(error.message || 'Error deleting product', 'error');
     }
 }
 
-// show message
+// showw message
 function showMessage(message, type = 'success') {
     const messageDiv = document.getElementById('message');
     if (messageDiv) {
         messageDiv.textContent = message;
+        messageDiv.classList.remove('success', 'error');
+        messageDiv.classList.add(type);
         messageDiv.style.display = 'block';
-        messageDiv.style.color = type === 'error' ? 'red' : 'green';
-        setTimeout(() => messageDiv.style.display = 'none', 3000);
+        setTimeout(() => {
+            messageDiv.style.display = 'none';
+            messageDiv.classList.remove('success', 'error');
+        }, 3000);
     }
 }
 
-// get CSRF token
+// product detail modal
+function showProductDetail(id) {
+    const product = products.find(p => p.id == id);
+    if (!product) return;
+
+    document.getElementById('detailProductName').textContent = escapeHtml(product.name || '');
+    document.getElementById('detailProductCategory').textContent = escapeHtml(product.category || '');
+    document.getElementById('detailProductId').textContent = escapeHtml(product.product_id || '');
+    document.getElementById('detailProductQuantity').textContent = product.quantity + ' units';
+    document.getElementById('detailProductPrice').textContent = formatCurrency(product.price);
+    document.getElementById('detailProductStatus').textContent = product.quantity > 0 ? 'In Stock' : 'Out of Stock';
+    
+    const imgElement = document.getElementById('detailProductImage');
+    if (product.image) {
+        imgElement.src = `/storage/${product.image}`;
+        imgElement.style.display = 'block';
+    } else {
+        imgElement.src = 'https://via.placeholder.com/300?text=No+Image';
+        imgElement.style.display = 'block';
+    }
+    
+    document.getElementById('detailEditBtn').dataset.productId = id;
+    document.getElementById('productDetailModal').style.display = 'block';
+}
+
+function closeDetailModal() {
+    document.getElementById('productDetailModal').style.display = 'none';
+}
+
+function editFromDetail() {
+    const productId = this.dataset.productId;
+    closeDetailModal();
+    editProduct(productId);
+}
+
+// get csrf token
 function getCsrfToken() {
     const token = document.querySelector('meta[name="csrf-token"]');
     return token ? token.getAttribute('content') : '';
 }
 
-// escape HTML
+// escape
 function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
+}
+
+
+function formatCurrency(value) {
+    const num = Number(value) || 0;
+    try {
+        return '₱' + num.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    } catch (e) {
+
+        const s = num.toFixed(2);
+        return '₱' + s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    }
 }
 
 
